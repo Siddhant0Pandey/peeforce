@@ -184,7 +184,7 @@ kbd{display:inline-block;min-width:26px;text-align:center;padding:1px 6px;border
         <div id="onLobby" hidden>
           <div class="row" style="margin-bottom:12px"><span>Playing as</span><div class="seg" id="onWho"></div></div>
           <div class="row"><button class="btn hot" id="onCreate">Create a room</button><span>or</span><label class="sr" for="onCode">Room code</label><input class="field" id="onCode" placeholder="Room code" maxlength="6" autocomplete="off"><button class="btn blue" id="onJoin">Join</button></div>
-          <h3 class="sec">Open games</h3>
+          <h3 class="sec" id="onListHead">Open games</h3>
           <div class="olist" id="onList"></div>
         </div>
         <div id="onRoom" hidden>
@@ -958,7 +958,34 @@ const cleanName=n=>String(n==null?'':n).replace(/[\u0000-\u001f\u007f]/g,'').tri
 const validLook=l=>{l=l&&typeof l==='object'?l:{};const ok=(id,cat)=>typeof id==='string'&&Object.prototype.hasOwnProperty.call(BY,id)&&BY[id].cat===cat?id:null;return{color:ok(l.color,'color')||'classic',fx:ok(l.fx,'fx')||'none',hat:ok(l.hat,'hat')||'nohat'}};
 const validCol=c=>typeof c==='string'&&/^(#[0-9a-f]{3,8}|hsl\([0-9. %]+\))$/i.test(c)?c:'#ffffff';
 const meP=()=>save.p[save.onlineP||0];
-(async()=>{try{const c=window.claude;ROOM=c&&typeof c.use==='function'?await c.use('room'):null}catch(e){ROOM=null}ROOM_READY=true;
+/* Outside claude.ai there is no room capability: connect the two browsers directly (WebRTC via PeerJS).
+   peerRoom() mimics the room's presence()/peers() calls so the game code above and below is the same for both. */
+const PEER_PREFIX='peeforce-v1-';
+function loadPeerJs(){return new Promise(res=>{if(window.Peer)return res(true);const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';s.onload=()=>res(!!window.Peer);s.onerror=()=>res(false);document.head.appendChild(s)})}
+function peerRoom(peer){
+ const me={peer:peer.id,sameTab:true,isMe:true,kind:'viewer',presence:{}};let other=null,conn=null;
+ const send=()=>{if(conn&&conn.open){try{conn.send(me.presence)}catch(e){}}};
+ const attach=c=>{conn=c;c.on('open',send);c.on('data',d=>{if(d&&typeof d==='object'&&!Array.isArray(d))other={peer:c.peer,sameTab:false,isMe:false,kind:'viewer',presence:d}});c.on('close',()=>{if(conn===c){conn=null;other=null}});c.on('error',()=>{})};
+ peer.on('connection',c=>{if(conn&&conn.open){c.on('open',()=>{try{c.send({r:'host',gp:'busy',ph:'wait'})}catch(e){}setTimeout(()=>{try{c.close()}catch(e){}},800)});return}attach(c)});
+ peer.on('disconnected',()=>{try{if(!peer.destroyed)peer.reconnect()}catch(e){}});
+ return{attach,peers:()=>other?[me,other]:[me],onPeers:()=>()=>{},connected:()=>!!(conn&&conn.open),
+  presence:async patch=>{const p={...me.presence};for(const k in patch){if(patch[k]===null)delete p[k];else p[k]=patch[k]}me.presence=p;send()},
+  leave:async()=>{try{conn&&conn.close()}catch(e){}try{peer.destroy()}catch(e){}}};
+}
+function newPeer(id){return new Promise((res,rej)=>{const p=id?new window.Peer(id,{debug:0}):new window.Peer({debug:0});const to=setTimeout(()=>{try{p.destroy()}catch(e){}rej(new Error('timeout'))},12000);
+ p.on('open',()=>{clearTimeout(to);res(p)});p.on('error',e=>{clearTimeout(to);try{p.destroy()}catch(_){}rej(e)})})}
+async function p2pLobby(){
+ if(!(await loadPeerJs()))return null;
+ return{kind:'p2p',peers:()=>[],onPeers:()=>()=>{},presence:async()=>{},
+  create:async name=>peerRoom(await newPeer(PEER_PREFIX+name)),
+  join:async name=>{const p=await newPeer(null),r=peerRoom(p);
+   await new Promise((res,rej)=>{const c=p.connect(PEER_PREFIX+name,{reliable:true,serialization:'json'});const to=setTimeout(()=>rej(new Error('timeout')),12000);
+    c.on('open',()=>{clearTimeout(to);res()});p.on('error',e=>{clearTimeout(to);rej(e)});r.attach(c)}).catch(e=>{r.leave();throw e});
+   return r}};
+}
+(async()=>{try{const c=window.claude;ROOM=c&&typeof c.use==='function'?await c.use('room'):null}catch(e){ROOM=null}
+ if(!ROOM){try{ROOM=await p2pLobby()}catch(e){ROOM=null}}
+ ROOM_READY=true;
  if(ROOM){try{ROOM.onPeers(()=>{if(G.state==='online'&&!NET.r)renderList()},()=>{})}catch(e){}}
  if(G.state==='online')renderOnline()})();
 function renderOnline(){
@@ -966,7 +993,8 @@ function renderOnline(){
  if(!ROOM_READY){st.textContent='Connecting to the online lobby…';lob.hidden=rm.hidden=true;return}
  if(!ROOM){st.textContent='Online play is not available in this view. It works on claude.ai for signed-in people the game is shared with: share it with your friend from its page, then both open it at the same time.';lob.hidden=rm.hidden=true;return}
  lob.hidden=!!NET.r;rm.hidden=!NET.r;
- if(!NET.r){st.textContent=NET.err||'Create a room and tell your friend the code, or join an open game below. You both need this page open.';
+ const p2p=ROOM.kind==='p2p';$('#onListHead').hidden=$('#onList').hidden=p2p;
+ if(!NET.r){st.textContent=NET.err||(p2p?'Create a room and send your friend the 4-letter code. They open this same page, pick Play online and type the code. Your browsers connect directly, so a few strict school or office networks may block it.':'Create a room and tell your friend the code, or join an open game below. You both need this page open.');
   $('#onWho').innerHTML=save.p.map((p,i)=>`<button data-i="${i}" class="${i===(save.onlineP||0)?'on':''}">${esc(p.name)}</button>`).join('');renderList();return}
  st.textContent=NET.err||'';$('#onRoomCode').textContent=NET.code.toUpperCase();
  $('#onRoomInfo').textContent=NET.role==='host'
@@ -984,7 +1012,10 @@ function lobbyOpen(o){if(ROOM&&NET.code)ROOM.presence({pf:{code:NET.code,n:meP()
 async function createRoom(){
  if(!ROOM||NET.busy)return;NET.busy=true;NET.err='';AU.init();
  const A='abcdefghjkmnpqrstuvwxyz23456789';let code='';for(let i=0;i<4;i++)code+=A[Math.floor(Math.random()*A.length)];
- try{const r=await ROOM.join('pf-'+code);Object.assign(NET,{r,role:'host',code,mid:0,guestPeer:null,guest:null,inMatch:false,lost:0,full:false});
+ try{let r;
+  if(ROOM.create){for(let i=0;;i++){try{r=await ROOM.create('pf-'+code);break}catch(e){if(i>=3||!(e&&e.type==='unavailable-id'))throw e;code='';for(let j=0;j<4;j++)code+=A[Math.floor(Math.random()*A.length)]}}}
+  else r=await ROOM.join('pf-'+code);
+  Object.assign(NET,{r,role:'host',code,mid:0,guestPeer:null,guest:null,inMatch:false,lost:0,full:false});
   r.presence({r:'host',n:meP().name,lk:{...meP().eq},ph:'wait',mid:0,gp:null,st:null,res:null}).catch(()=>{});lobbyOpen(true)}
  catch(e){NET.err='Could not create a room right now. Try again in a moment.'}
  NET.busy=false;renderOnline();
@@ -995,7 +1026,7 @@ async function joinRoom(raw){
  NET.busy=true;NET.err='';AU.init();
  try{const r=await ROOM.join('pf-'+code);Object.assign(NET,{r,role:'guest',code,mid:0,hostPeer:null,host:null,inMatch:false,lost:0,full:false});
   r.presence({r:'guest',n:meP().name,lk:{...meP().eq},in:null}).catch(()=>{})}
- catch(e){NET.err='Could not join that room. Check the code and try again.'}
+ catch(e){NET.err=e&&e.type==='peer-unavailable'?'No room with that code. Check it, and make sure your friend still has the room open.':'Could not join that room. Check the code and try again.'}
  NET.busy=false;renderOnline();
 }
 function leaveRoom(){
@@ -1052,7 +1083,7 @@ function netFrame(dt){
  let ps;try{ps=NET.r.peers()}catch(e){return}
  if(NET.role==='guest'){
   const h=ps.find(p=>!p.sameTab&&p.presence&&p.presence.r==='host');
-  if(!h){if(NET.host&&(NET.lost+=dt)>4){leaveRoom();NET.err='The host left the room.';setState('online')}return}
+  if(!h){if(NET.host&&(NET.lost+=dt)>4){const full=NET.full;leaveRoom();NET.err=full?'That room already has two players.':'The host left the room.';setState('online')}return}
   NET.lost=0;const s=h.presence,first=!NET.host;NET.host=s;NET.hostPeer=h.peer;
   const me=ps.find(p=>p.sameTab),full=!!(s.gp&&me&&s.gp!==me.peer);
   if(full!==NET.full||first){NET.full=full;if(G.state==='online')renderOnline()}

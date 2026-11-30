@@ -11,7 +11,9 @@ Everything is in one file, `index.html`, with no build step and no dependencies.
 - **Party**: 2 to 4 players take turns
 - **Online**: 1-vs-1 against a friend on another computer
 
-Online play only works when the game is hosted as a claude.ai artifact. It uses that platform's live room feature, and both players must be signed in to claude.ai with the game shared to them. Everywhere else, the local modes still work.
+Online play works anywhere the page is hosted (GitHub Pages, for example). One player creates a room and sends the 4-letter code; the other opens the same page, picks Play online and types it. The browsers connect directly (WebRTC through [PeerJS](https://peerjs.com/)'s free public service), so no server of your own is needed. A few strict networks, such as some school or office networks, block these direct connections.
+
+When the game is opened as a claude.ai artifact, it uses claude.ai's live room feature instead.
 
 ## Controls
 
