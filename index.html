@@ -265,6 +265,7 @@ kbd{display:inline-block;min-width:26px;text-align:center;padding:1px 6px;border
             <li>Each round has a mod: Perfect combo, Hurricane, Low gravity, Fire hose, Bottomless, Gold rush, Splash war or Fart frenzy</li>
             <li>Both players start each round with 100 health. Every drop that hits your rival takes health off; a full-force fart does 15 damage</li>
             <li>Knock your rival to zero for a K.O., or have more health when time runs out</li>
+            <li>You can walk all the way up to the cone at the centre line, so get close for easier hits, or hang back to dodge</li>
             <li>Finishing a target heals you 8 (16 in Gold rush); a water bottle heals 20</li>
             <li>Hits and time fill your gas meter. When it is full, press <kbd>G</kbd> (Player 1), <kbd>.</kbd> (Player 2) or right-click for a full-force fart: +25 points, a tailwind for you, and your rival chokes and can't pee for 1.6 seconds</li></ul></div>
           <div><h3>Maps</h3><ul>
@@ -887,6 +888,7 @@ function drawWorld(c,w,dt,human){
  c.save();if(w.shake>0)c.translate(rand(-w.shake,w.shake),rand(-w.shake,w.shake));
  c.drawImage(getBg(w.map),0,0);drawAmbient(c,dt,w.map);
  c.globalAlpha=.6;for(let i=0;i<w.puddle.length;i++){const a=w.puddle[i];if(a>.3){c.fillStyle=w.pcol[i];ell(c,i*10+5,GY+4,5+a*.4,1.6+a*.09);c.fill()}}c.globalAlpha=1;
+ if(w.pvp){c.save();c.strokeStyle='rgba(255,255,255,.75)';c.lineWidth=5;c.setLineDash([14,10]);line(c,W/2,GY+6,W/2,H);c.setLineDash([]);c.fillStyle='#ff4e4e';c.strokeStyle=INK;c.lineWidth=3;c.beginPath();c.moveTo(W/2-12,GY);c.lineTo(W/2,GY-26);c.lineTo(W/2+12,GY);c.closePath();c.fill();c.stroke();c.fillStyle='#fff';c.fillRect(W/2-7,GY-12,14,4);c.restore()}
  for(const t of w.targets){if(t.dead)continue;const s=Math.min(1,t.age*5),fade=clamp(t.life-t.age,0,1);c.save();c.globalAlpha=fade;c.translate(t.x,t.y);c.scale(s,s);c.translate(-t.x,-t.y);t.draw(c,w.t);c.restore()}
  for(const pl of w.players){c.save();if(pl.fartT>0)c.translate(0,-Math.sin(pl.fartT/.8*Math.PI)*34);
   if(w.pvp&&pl.hp<=0){c.translate(pl.x,GY);c.rotate(-pl.dir*1.35);c.translate(-pl.x,-GY)}
@@ -948,6 +950,8 @@ const MODS={
  fartfrenzy:{name:'Fart frenzy',desc:'Gas meters fill three times faster.'}};
 const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
 /* end-of-round tally for Showdown: who took the round, totals, and whether the match is over */
+/* Showdown: each player may walk up to the centre line, never past it */
+const MID_GAP=34;function openMiddle(w){w.players[0].max=W/2-MID_GAP;w.players[1].min=W/2+MID_GAP}
 function pvpTally(){const r=G.pvp,[a,b]=G.w.players,ha=Math.ceil(a.hp),hb=Math.ceil(b.hp),wi=ha>hb?0:hb>ha?1:-1,ko=a.hp<=0||b.hp<=0;if(wi>=0)r.wins[wi]++;
  [a,b].forEach((p,i)=>{r.tot[i]+=p.score;r.hits[i]+=p.hits;r.shots[i]+=p.shots});r.round++;
  r.last=wi<0?'Round drawn':`${[a,b][wi].name} took round ${r.round}${ko?' by K.O.':` with ${[ha,hb][wi]} HP left`}`;
@@ -968,7 +972,7 @@ function startPvpRound(){AU.init();const r=G.pvp,mod=r.mods[r.round%r.mods.lengt
  w.players=[mkPlayer({name:save.p[0].name,team:TEAM[0],look:lookOf(0),pi:0,x:150,dir:1,min:70,max:360,count:1}),
   r.cpu?mkPlayer({name:'Sprinkler Bot',team:TEAM[1],look:BOT,x:1130,dir:-1,min:920,max:1210,cpu:true,err:.14,count:1})
    :mkPlayer({name:save.p[1].name,team:TEAM[1],look:lookOf(1),pi:1,x:1130,dir:-1,min:920,max:1210,count:1})];
- w.players.forEach(p=>p.gas=40);seedTargets(w);G.w=w;G.time=30;if(document.activeElement)document.activeElement.blur();setState('play')}
+ w.players.forEach(p=>p.gas=40);openMiddle(w);seedTargets(w);G.w=w;G.time=30;if(document.activeElement)document.activeElement.blur();setState('play')}
 function seedTargets(w){if(w.mod==='splashwar')return;(w.mod==='goldrush'?['throne','jar','board']:mapOf(w).seed).forEach(k=>w.targets.push(T[k](w)))}
 const pickMap=()=>{const m=save.map||'yard';return m==='random'?pick(MAP_IDS):(MAPS[m]?m:'yard')};
 function newDemo(){const w=newWorld({zone:[430,850],quiet:true,map:pick(MAP_IDS)});w.players=[mkPlayer({name:'Bot A',team:TEAM[0],look:randLook(),x:150,dir:1,min:70,max:360,cpu:true,err:.12}),mkPlayer({name:'Bot B',team:TEAM[1],look:randLook(),x:1130,dir:-1,min:920,max:1210,cpu:true,err:.12})];seedTargets(w);w.life=45;return w}
@@ -1026,8 +1030,8 @@ cv.addEventListener('pointermove',e=>{if(G.state!=='play')return;setPtr(e);if(e.
 ['pointerup','pointercancel'].forEach(n=>cv.addEventListener(n,e=>{if(e&&e.button===2){ptr.fart=false;return}ptr.down=false;ptr.fart=false}));
 cv.addEventListener('contextmenu',e=>e.preventDefault());
 function inputs(w){
- const owner=G.mode==='online'?G.me:0;
- w.players.forEach((pl,i)=>{if(pl.cpu||pl.mirror||pl.netIn)return;const c=pl.ctl,ks=G.mode==='duel'?[i?K2:K1]:[K1,K2];c.l=c.r=c.u=c.d=c.pee=c.fart=0;c.aimTo=null;
+ const owner=G.mode==='online'?G.me:0,split=w.players.filter(p=>!p.cpu&&!p.mirror&&!p.netIn).length>1; /* two people on one keyboard: each gets their own keys */
+ w.players.forEach((pl,i)=>{if(pl.cpu||pl.mirror||pl.netIn)return;const c=pl.ctl,ks=split?[i?K2:K1]:[K1,K2];c.l=c.r=c.u=c.d=c.pee=c.fart=0;c.aimTo=null;
   for(const K of ks){c.l|=keys.has(K.l);c.r|=keys.has(K.r);c.u|=keys.has(K.u);c.d|=keys.has(K.d);c.pee|=K.pee.some(k=>keys.has(k));c.fart|=K.fart.some(k=>keys.has(k))}
   if(i===owner){if(ptr.down)c.pee=1;if(ptr.fart)c.fart=1;if(ptr.aim){const ox=pl.x+pl.dir*13,oy=GY-48;c.aimTo=clamp(Math.atan2(oy-ptr.y,(ptr.x-ox)*pl.dir),-.45,1.3)}}});
 }
@@ -1217,7 +1221,7 @@ function hostRound(){
  const map=pickMap(),w=newWorld({zone:[430,850],count:pv?2.8:2.1,host:true,map});if(pv){w.pvp=true;w.mod=mod;if(mod==='lowgrav'){w.gMul=.45;w.dMul=.5}}
  w.players=[mkPlayer({name:me.name,team:TEAM[0],look:{...me.eq},pi:save.onlineP||0,x:150,dir:1,min:70,max:360,count:1}),
   Object.assign(mkPlayer({name:guestName(cleanName(me.name),cleanName(g.n)),team:TEAM[1],look:validLook(g.lk),x:1130,dir:-1,min:920,max:1210,count:1}),{netIn:true})];
- if(pv)w.players.forEach(p=>p.gas=40);seedTargets(w);G.w=w;G.mode='online';G.me=0;G.time=pv?30:75;NET.inMatch=true;NET.sendT=0;NET.lost=0;
+ if(pv){w.players.forEach(p=>p.gas=40);openMiddle(w)}seedTargets(w);G.w=w;G.mode='online';G.me=0;G.time=pv?30:75;NET.inMatch=true;NET.sendT=0;NET.lost=0;
  NET.r.presence({ph:'play',mid:NET.mid,map,mod,pv:pv?{round:pv.round,wins:pv.wins}:null,res:null,st:snap(w)}).catch(()=>{});
  if(document.activeElement)document.activeElement.blur();setState('play');
 }
@@ -1226,7 +1230,7 @@ function guestStart(s){
  w.players=[Object.assign(mkPlayer({name:cleanName(s.n),team:TEAM[0],look:validLook(s.lk),x:150,dir:1,min:70,max:360,count:1}),{mirror:true}),
   mkPlayer({name:guestName(cleanName(s.n),cleanName(me.name)),team:TEAM[1],look:{...me.eq},pi:save.onlineP||0,x:1130,dir:-1,min:920,max:1210,count:1})];
  const mod=typeof s.mod==='string'&&Object.prototype.hasOwnProperty.call(MODS,s.mod)?s.mod:null;G.onPvp=!!mod;
- if(mod){w.pvp=true;w.mod=mod;w.count=2.8;if(mod==='lowgrav'){w.gMul=.45;w.dMul=.5}const pv=s.pv||{};G.pvp={round:num(pv.round)|0,wins:[num(pv.wins&&pv.wins[0])|0,num(pv.wins&&pv.wins[1])|0]}}else G.pvp=null;
+ if(mod){w.pvp=true;w.mod=mod;w.count=2.8;openMiddle(w);if(mod==='lowgrav'){w.gMul=.45;w.dMul=.5}const pv=s.pv||{};G.pvp={round:num(pv.round)|0,wins:[num(pv.wins&&pv.wins[0])|0,num(pv.wins&&pv.wins[1])|0]}}else G.pvp=null;
  G.w=w;G.mode='online';G.me=1;G.time=mod?30:75;NET.inMatch=true;NET.lastSt=null;NET.sendT=0;AU.init();
  if(document.activeElement)document.activeElement.blur();setState('play');
 }
