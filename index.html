@@ -510,7 +510,7 @@ function drawAmbient(c,dt,id){ambT+=dt;
 /* ---------- world ---------- */
 function newWorld(o){return{t:0,parts:[],players:[],targets:[],texts:[],banner:null,puddle:new Float32Array(Math.ceil(W/10)),pcol:new Array(Math.ceil(W/10)).fill('#f5d02a'),map:MAPS[o.map]?o.map:'yard',wind:o.wind!=null?o.wind:rand(-1,1)*(MAPS[o.map]||MAPS.yard).wind,zone:o.zone,spawnT:.8,noSpawn:!!o.noSpawn,pid:0,shake:0,count:o.count||0,over:false,overT:0,quiet:!!o.quiet,tid:0,ev:[],eid:0,host:!!o.host,vis:!!o.vis,tmap:new Map(),lastE:0}}
 function ev(w,o){if(!w.host)return;o.i=++w.eid;w.ev.push(o);if(w.ev.length>12)w.ev.shift()}
-function mkPlayer(o){return{name:o.name,team:o.team,look:o.look,pi:o.pi!=null?o.pi:-1,x:o.x,dir:o.dir,min:o.min,max:o.max,aim:.55,press:0,bladder:100,boost:0,score:0,combo:0,comboT:0,emitAcc:0,phase:0,vx:0,peeing:false,stream:[],ctl:{l:0,r:0,u:0,d:0,pee:0,aimTo:null},cpu:o.cpu?{t:0,err:o.err||.07,range:rand(250,330),rest:false,goal:null,want:.5,tx:0}:null,active:!o.count,seed:Math.random()*10,popAcc:0,popT:0,popX:0,popY:0,hitT:0,hits:0,shots:0,hp:100,hurtT:0,dmgAcc:0,dmgT:0}}
+function mkPlayer(o){return{name:o.name,team:o.team,look:o.look,pi:o.pi!=null?o.pi:-1,x:o.x,dir:o.dir,min:o.min,max:o.max,aim:.55,press:0,bladder:100,boost:0,score:0,combo:0,comboT:0,emitAcc:0,phase:0,vx:0,peeing:false,stream:[],ctl:{l:0,r:0,u:0,d:0,pee:0,aimTo:null},cpu:o.cpu?{t:0,err:o.err||.07,range:rand(250,330),close:rand(110,180),rest:false,goal:null,want:.5,tx:0}:null,active:!o.count,seed:Math.random()*10,popAcc:0,popT:0,popX:0,popY:0,hitT:0,hits:0,shots:0,hp:100,hurtT:0,dmgAcc:0,dmgT:0}}
 function text(w,x,y,s,col,sz){w.texts.push({x,y,s,col,sz:sz||24,life:1});ev(w,{k:'t',x:Math.round(x),y:Math.round(y),s,c:col,z:sz||24})}
 function banner(w,s,col){w.banner={s,col:col||'#ffd23f',t:1.4};ev(w,{k:'b',s,c:col||'#ffd23f'})}
 function fx(w,o){if(w.parts.length<2600){o.k=2;o.life=o.life||1;o.max=o.life;o.rot=o.rot||0;o.spin=o.spin||0;o.g=o.g||0;w.parts.push(o)}}
@@ -784,14 +784,14 @@ function yAt(w,pl,a,tx){
 function solveAim(w,pl,tx,ty){let lo=-.4,hi=.85;for(let i=0;i<14;i++){const m=(lo+hi)/2;if(yAt(w,pl,m,tx)>ty)lo=m;else hi=m}return(lo+hi)/2}
 function cpuThink(w,pl,dt){
  const ai=pl.cpu,c=pl.ctl;ai.t-=dt;
- if(w.pvp&&pl.gas>=100){const o=w.players.find(q=>q!==pl);c.fart=(o&&o.peeing)||Math.random()<dt*.4?1:0}else c.fart=0;
- if(ai.t<=0){ai.t=rand(.45,.8);let best=null,bs=0;
+ if(w.pvp&&pl.gas>=100){const o=w.players.find(q=>q!==pl);c.fart=o&&o.hp>0&&(o.peeing||Math.abs(o.x-pl.x)<520||Math.random()<dt*.8)?1:0}else c.fart=0;
+ if(ai.t<=0){ai.t=w.pvp?rand(.22,.38):rand(.45,.8);let best=null,bs=0;
   for(const t of w.targets){if(t.dead||t.age<.4)continue;const v=t.type==='bottle'?(pl.bladder<55||(w.pvp&&pl.hp<50)?220:0):t.value,[tx]=t.aimPt();if((tx-pl.x)*pl.dir<40)continue;const sc=v/(1+Math.abs(tx-pl.x)/450)*(t===ai.goal?1.5:1);if(sc>bs){bs=sc;best=t}}
-  if(w.pvp)for(const o of w.players){if(o===pl)continue;const v=o.hp<=0?0:w.mod==='splashwar'?200:(o.peeing?90:70),sc=v/(1+Math.abs(o.x-pl.x)/450)*(ai.goal&&ai.goal.op===o?1.5:1);if(sc>bs){bs=sc;best={op:o,type:'player',dead:false,aimPt:()=>[o.x,GY-80],vx:o.vx,vy:0}}}
+  if(w.pvp)for(const o of w.players){if(o===pl)continue;const v=o.hp<=0?0:w.mod==='splashwar'?260:(o.peeing?190:160),sc=v/(1+Math.abs(o.x-pl.x)/450)*(ai.goal&&ai.goal.op===o?1.5:1);if(sc>bs){bs=sc;best={op:o,type:'player',dead:false,aimPt:()=>[o.x,GY-80],vx:o.vx,vy:0}}}
   ai.goal=best;if(best){let [tx,ty]=best.aimPt();tx+=(best.vx||0)*.45;ty+=(best.vy||0)*.45;ai.tx=tx;ai.want=solveAim(w,pl,tx,ty)+(Math.random()-.5)*ai.err}}
  c.l=c.r=0;const g=ai.goal;
- if(g&&!g.dead){const ideal=clamp(ai.tx-pl.dir*ai.range,pl.min,pl.max);if(ideal-pl.x>14)c.r=1;else if(pl.x-ideal>14)c.l=1;c.aimTo=ai.want+Math.sin(w.t*.9+pl.seed)*ai.err*.6;
-  if(pl.bladder<3)ai.rest=true;if(ai.rest&&pl.bladder>40)ai.rest=false;c.pee=(!ai.rest||g.type==='bottle')&&Math.abs(pl.aim-ai.want)<.1&&Math.sin(w.t*1.7+pl.seed)>-.35?1:0}
+ if(g&&!g.dead){/* Showdown: rush in close when the goal is the rival */const ideal=clamp(ai.tx-pl.dir*(g.op?ai.close:ai.range),pl.min,pl.max);if(ideal-pl.x>14)c.r=1;else if(pl.x-ideal>14)c.l=1;c.aimTo=ai.want+Math.sin(w.t*.9+pl.seed)*ai.err*.6;
+  if(pl.bladder<3)ai.rest=true;if(ai.rest&&pl.bladder>(w.pvp?22:40))ai.rest=false;c.pee=(!ai.rest||g.type==='bottle')&&Math.abs(pl.aim-ai.want)<(w.pvp?.16:.1)&&(w.pvp||Math.sin(w.t*1.7+pl.seed)>-.35)?1:0}
  else{c.pee=0;c.aimTo=.6}
 }
 
